@@ -1,0 +1,55 @@
+.auth{min-height:100vh;display:grid;grid-template-columns:1.05fr 1fr}
+.auth-brand{position:relative;overflow:hidden;color:#fff;padding:56px clamp(32px,5vw,72px);display:flex;flex-direction:column;justify-content:space-between;
+  background:radial-gradient(900px 500px at 10% -10%,rgba(235,199,0,.16),transparent 60%),linear-gradient(160deg,var(--g800),var(--g950))}
+.auth-brand::after{content:"";position:absolute;inset:0;opacity:.07;pointer-events:none;
+  background-image:repeating-linear-gradient(45deg,#fff 0 1px,transparent 1px 22px)}
+.auth-brand>*{position:relative;z-index:1}
+.brand-logo{display:flex;align-items:center;gap:14px}
+.brand-logo img{width:54px;height:54px;object-fit:contain;background:#fff;border-radius:14px;padding:6px}
+.brand-logo b{display:block;font-family:var(--serif);font-size:20px;letter-spacing:.02em}
+.brand-logo span{font-size:12px;opacity:.7;letter-spacing:.08em;text-transform:uppercase}
+.auth-brand h1{color:#fff;font-size:clamp(30px,3.6vw,46px);max-width:15em;margin-bottom:18px}
+.auth-brand h1 em{font-style:normal;color:var(--gold)}
+.auth-brand p.lead{max-width:30em;opacity:.8;font-size:16px}
+.perks{list-style:none;padding:0;margin:34px 0 0;display:grid;gap:14px}
+.perks li{display:flex;gap:12px;align-items:center;font-size:14.5px;opacity:.92}
+.perks i{width:34px;height:34px;border-radius:10px;background:rgba(235,199,0,.14);display:grid;place-items:center;color:var(--gold);flex:none}
+.auth-foot{font-size:12.5px;opacity:.55}
+
+.auth-form-wrap{display:grid;place-items:center;padding:32px 20px;background:var(--bg)}
+.auth-card{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-lg);padding:38px 34px;box-shadow:var(--sh-2)}
+.auth-card .mini-logo{display:none}
+.auth-card h2{font-size:28px;margin-bottom:6px}
+.auth-card .sub{color:var(--muted);margin-bottom:26px}
+.field{margin-bottom:16px}
+.field label{display:block;font-weight:600;font-size:13px;margin-bottom:6px;color:var(--g800)}
+.input-wrap{position:relative}
+.input{width:100%;padding:13px 14px;border:1.5px solid var(--line);border-radius:12px;background:#fff;font:inherit;color:var(--ink);transition:border-color .15s,box-shadow .15s}
+.input:hover{border-color:var(--g200)}
+.input:focus{outline:none;border-color:var(--g600);box-shadow:0 0 0 4px rgba(44,85,55,.12)}
+.input-wrap .input{padding-right:46px}
+.eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:36px;height:36px;border:0;background:none;color:var(--muted);border-radius:8px;display:grid;place-items:center}
+.eye:hover{background:var(--g50)}
+.row-between{display:flex;justify-content:space-between;align-items:center;margin:-4px 0 20px;font-size:13.5px}
+.link-btn{background:none;border:0;padding:0;color:var(--g600);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.btn-primary{width:100%;display:inline-flex;justify-content:center;align-items:center;gap:10px;padding:14px 18px;border:0;border-radius:12px;font-weight:700;font-size:15px;
+  color:var(--g900);background:linear-gradient(180deg,#f5d312,var(--gold));box-shadow:0 6px 16px rgba(235,199,0,.35),inset 0 -2px 0 rgba(0,0,0,.08);transition:transform .12s,box-shadow .12s,filter .12s}
+.btn-primary:hover:not(:disabled){transform:translateY(-1px);filter:brightness(1.03)}
+.btn-primary:disabled{opacity:.6;cursor:not-allowed}
+.spin{width:16px;height:16px;border:2.5px solid rgba(15,32,19,.25);border-top-color:var(--g900);border-radius:50%;animation:spin .7s linear infinite}
+.alert{padding:12px 14px;border-radius:12px;font-size:14px;margin-bottom:18px;display:none}
+.alert.show{display:block}
+.alert.err{background:var(--bad-bg);color:#7d2218}
+.alert.ok{background:var(--ok-bg);color:#14633a}
+.alert.info{background:var(--warn-bg);color:#6b4300}
+.auth-note{margin-top:22px;text-align:center;font-size:12.5px;color:var(--faint)}
+
+@media (max-width:900px){
+  .auth{grid-template-columns:1fr}
+  .auth-brand{display:none}
+  .auth-form-wrap{background:linear-gradient(180deg,var(--g800) 0 220px,var(--bg) 220px);align-items:start;padding-top:48px}
+  .auth-card{padding:30px 24px}
+  .auth-card .mini-logo{display:flex;align-items:center;gap:10px;margin-bottom:20px}
+  .auth-card .mini-logo img{width:42px;height:42px;object-fit:contain}
+  .auth-card .mini-logo b{font-family:var(--serif);color:var(--g800)}
+}

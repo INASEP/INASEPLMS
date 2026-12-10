@@ -1,0 +1,14 @@
+{
+  "name": "INASEP · Aula virtual",
+  "short_name": "INASEP",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#182E1C",
+  "theme_color": "#182E1C",
+  "lang": "es-CL",
+  "icons": [
+    { "src": "../icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "../icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

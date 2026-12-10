@@ -1,0 +1,25 @@
+AULA INASEP v2 - ETAPA 1 (base, login y vista alumno)
+
+CÓMO PUBLICARLO (sin tocar el LMS actual)
+1. En GitHub, repositorio INASEPLMS: Add file > Upload files.
+2. Arrastra la CARPETA v2 completa (con css, js, index.html, sw.js y manifest.webmanifest).
+3. Abre https://inasep.github.io/INASEPLMS/v2/ (puede tardar 1-2 minutos).
+Usa los mismos logo.png, icon-192.png e icon-512.png que ya están en la raíz del repositorio.
+No modifica index.html, emitir.html, verificar.html ni el centro de práctica.
+
+UNA REGLA NUEVA EN FIRESTORE (para guardar el avance de lecciones)
+Agrégala dentro de "match /databases/{database}/documents { ... }" en Reglas:
+
+  match /leccionesVistas/{id} {
+    allow read: if isAuth() && (resource.data.userId == request.auth.uid || isAdmin());
+    allow create: if isAuth() && request.resource.data.userId == request.auth.uid
+                  && id == request.auth.uid + '__' + request.resource.data.lessonId;
+    allow update: if false;
+    allow delete: if isAdmin();
+  }
+
+Sin esta regla el aula funciona igual, pero el avance no se guarda.
+
+CADA VEZ QUE ACTUALICES ARCHIVOS: sube el número de VERSION en sw.js (inasep-v2-1 > inasep-v2-2).
+
+PENDIENTE: exámenes con Worker (etapa 2) y panel admin (etapa 3).

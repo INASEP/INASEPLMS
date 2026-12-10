@@ -1,0 +1,34 @@
+:root{
+  --g950:#0b170e;--g900:#0f2013;--g800:#182E1C;--g700:#21402a;--g600:#2c5537;--g500:#3a6f48;
+  --g200:#cfe0d2;--g100:#e6efe7;--g50:#f3f7f3;
+  --gold:#EBC700;--gold-d:#c9a800;--gold-l:#fff6c9;
+  --ink:#14201a;--muted:#5d6b62;--faint:#8a968e;--line:#e2e8e3;--bg:#f6f8f5;--card:#fff;
+  --ok:#1f8a4c;--ok-bg:#e4f4ea;--bad:#c0392b;--bad-bg:#fbe9e7;--warn:#a86a00;--warn-bg:#fff1d6;
+  --r-sm:8px;--r:14px;--r-lg:20px;
+  --sh-1:0 1px 2px rgba(15,32,19,.06),0 2px 8px rgba(15,32,19,.04);
+  --sh-2:0 8px 30px rgba(15,32,19,.10);
+  --font:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --serif:'Fraunces',Georgia,serif;
+  --side:268px;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 var(--font);-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4{margin:0;line-height:1.2;font-family:var(--serif);font-weight:700;color:var(--g800);letter-spacing:-.01em}
+p{margin:0}
+a{color:var(--g600)}
+button{font:inherit;cursor:pointer}
+img{max-width:100%}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px;border-radius:6px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+.boot{position:fixed;inset:0;background:var(--g800);display:grid;place-items:center;z-index:100;transition:opacity .35s}
+.boot.out{opacity:0;pointer-events:none}
+.boot-mark{width:46px;height:46px;border-radius:50%;border:4px solid rgba(235,199,0,.25);border-top-color:var(--gold);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+.toasts{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:90;display:grid;gap:10px;max-width:min(380px,calc(100vw - 32px))}
+.toast{background:var(--g900);color:#fff;padding:13px 16px;border-radius:12px;box-shadow:var(--sh-2);border-left:4px solid var(--gold);font-size:14px;animation:rise .25s ease}
+.toast.ok{border-left-color:#4cc27d}.toast.err{border-left-color:#ff7a6b}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
