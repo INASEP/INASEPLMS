@@ -902,8 +902,17 @@ function attachClickHandlers() {
       }
       const opts = {};
       if (ex && !ex.allRevoked) {
-        if (!confirm('ℹ️ ' + selectedStudent.name + ' ya tiene documentos emitidos en este curso' + (ex.issuedAt ? ' (' + fmtFecha(ex.issuedAt) + ')' : '') + '.\n\n¿Volver a generarlos con el MISMO QR y la misma fecha de emisión? (No se crean documentos duplicados).')) return;
-        opts.tokens = { dip: ex.dip, cert: ex.cert };
+        // ¿Rindió un examen NUEVO después de la última emisión? (p. ej. se le borró el resultado y lo repitió)
+        const fin = rr && rr.finishedDate instanceof Date ? rr.finishedDate : null;
+        const examenNuevo = !!(fin && ex.issuedAt && fin.getTime() > ex.issuedAt.getTime());
+        let emitirNuevo = false;
+        if (examenNuevo) {
+          emitirNuevo = confirm('🆕 ' + selectedStudent.name + ' rindió un examen NUEVO (' + fmtFecha(fin) + ') después de la emisión anterior (' + fmtFecha(ex.issuedAt) + ').\n\n¿Emitir diploma y certificado NUEVOS, con nuevo QR, el puntaje (' + selectedCourseResult.percentage + '%) y la fecha del nuevo examen?\n\nAceptar = emitir NUEVOS\nCancelar = otras opciones\n\n(Los documentos anteriores no se borran ni se anulan; puedes anularlos desde el historial.)');
+        }
+        if (!emitirNuevo) {
+          if (!confirm('ℹ️ ' + selectedStudent.name + ' ya tiene documentos emitidos en este curso' + (ex.issuedAt ? ' (' + fmtFecha(ex.issuedAt) + ')' : '') + '.\n\n¿Volver a generarlos con el MISMO QR y la misma fecha de emisión? (No se crean documentos duplicados).')) return;
+          opts.tokens = { dip: ex.dip, cert: ex.cert };
+        }
       }
       const chk = await chequearIntegridad(selectedStudent, selectedCourseResult);
       if (chk.warn && !confirm(chk.msg)) return;
