@@ -1494,15 +1494,11 @@ auth.onAuthStateChanged(async (user) => {
             if (userDoc.exists) {
                 currentRole = userDoc.data().role;
             } else {
-                currentRole = 'student';
-                await db.collection('users').doc(user.uid).set({
-                    uid: user.uid,
-                    email: user.email,
-                    name: user.displayName || user.email.split('@')[0],
-                    role: 'student',
-                    enrolledCourses: [],
-                    createdAt: firebase.firestore.FieldValue.serverTimestamp()
-                });
+                /* Sin documento de usuario (p. ej. alumno eliminado): no se permite el acceso.
+                   Las reglas de Firestore ya impiden recrear el documento desde el cliente. */
+                await auth.signOut();
+                setTimeout(() => showAlert('Tu cuenta no está habilitada. Contacta al administrador.'), 300);
+                return;
             }
         } catch(err) {
             console.error('Error al cargar usuario:', err);
@@ -1934,18 +1930,40 @@ function setLoading(btn, loading = true) {
     }
 }
 
+/* Ejecuta operaciones en lotes de 400 (límite de Firestore: 500 por lote) */
+async function commitOps(ops) {
+    for (let i = 0; i < ops.length; i += 400) {
+        const batch = db.batch();
+        ops.slice(i, i + 400).forEach(fn => fn(batch));
+        await batch.commit();
+    }
+}
+
 async function deleteCourse(id) {
     const doc = await db.collection('courses').doc(id).get();
     const title = doc.exists ? '"' + doc.data().title + '"' : 'este curso';
     if (!confirm('¿Eliminar ' + title + ' y TODO su contenido (lecciones y exámenes)? Esta acción no se puede deshacer.')) return;
-    const batch = db.batch();
-    const lSnap = await db.collection('lessons').where('courseId', '==', id).get();
-    lSnap.docs.forEach(d => batch.delete(d.ref));
-    const qSnap = await db.collection('quizzes').where('courseId', '==', id).get();
-    qSnap.docs.forEach(d => batch.delete(d.ref));
-    batch.delete(db.collection('courses').doc(id));
-    await batch.commit();
-    handleRoute();
+    try {
+        const ops = [];
+        // 1) quitar el curso de los alumnos inscritos
+        const uSnap = await db.collection('users').where('enrolledCourses', 'array-contains', id).get();
+        uSnap.docs.forEach(d => ops.push(b => b.update(d.ref, { enrolledCourses: firebase.firestore.FieldValue.arrayRemove(id) })));
+        // 2) borrar contenido y registros asociados
+        const lSnap  = await db.collection('lessons').where('courseId', '==', id).get();
+        const qSnap  = await db.collection('quizzes').where('courseId', '==', id).get();
+        const rsSnap = await db.collection('resources').where('courseId', '==', id).get();
+        const reSnap = await db.collection('quizResults').where('courseId', '==', id).get();
+        [lSnap, qSnap, rsSnap, reSnap].forEach(sn => sn.docs.forEach(d => ops.push(b => b.delete(d.ref))));
+        for (const q of qSnap.docs) {
+            const eSnap = await db.collection('quizExtraAttempts').where('quizId', '==', q.id).get();
+            eSnap.docs.forEach(d => ops.push(b => b.delete(d.ref)));
+        }
+        // 3) el curso al final
+        ops.push(b => b.delete(db.collection('courses').doc(id)));
+        await commitOps(ops);
+        toast('✅ Curso eliminado.', 'success');
+        handleRoute();
+    } catch(err) { writeError(err); }
 }
 
 /* ════════════════════════════════════════
@@ -2321,18 +2339,32 @@ function showQuizModal(courseId, quizData = null) {
         </div>`);
 }
 
+let _quizQSeq = 0;
 function quizQuestionHtml(q, i, total) {
+    const rn = 'qr' + (++_quizQSeq);
     return `<div class="quiz-question" style="background:#f9fcfa;margin-bottom:8px;">
         <div class="flex justify-between items-center mb-1">
-            <strong style="font-size:13px;">Pregunta ${i + 1}</strong>
+            <strong class="quiz-q-num" style="font-size:13px;">Pregunta ${i + 1}</strong>
             <button class="btn btn-sm btn-danger" onclick="removeQuizQuestion(this)" ${total <= 1 ? 'disabled' : ''}>✕</button>
         </div>
         <input type="text" class="quiz-q-text" value="${escHtml(q.question || '')}" placeholder="Escribe la pregunta..." style="margin-bottom:8px;width:100%;padding:8px 10px;border:2px solid var(--border);border-radius:6px;font-family:inherit;">
         <div class="quiz-options">
-            <label><input type="radio" name="q${i}" value="true"  ${q.correctAnswer === true  ? 'checked' : ''}> Verdadero</label>
-            <label><input type="radio" name="q${i}" value="false" ${q.correctAnswer === false ? 'checked' : ''}> Falso</label>
+            <label><input type="radio" name="${rn}" value="true"  ${q.correctAnswer === true  ? 'checked' : ''}> Verdadero</label>
+            <label><input type="radio" name="${rn}" value="false" ${q.correctAnswer === false ? 'checked' : ''}> Falso</label>
         </div>
     </div>`;
+}
+
+function renumberQuizQuestions() {
+    const c = document.getElementById('quizQuestionsContainer');
+    if (!c) return;
+    const items = c.querySelectorAll('.quiz-question');
+    items.forEach((el, k) => {
+        const n = el.querySelector('.quiz-q-num');
+        if (n) n.textContent = 'Pregunta ' + (k + 1);
+        const b = el.querySelector('.btn-danger');
+        if (b) b.disabled = items.length <= 1;
+    });
 }
 
 function addQuizQuestion() {
@@ -2341,15 +2373,14 @@ function addQuizQuestion() {
     const div       = document.createElement('div');
     div.innerHTML   = quizQuestionHtml({ question: '', correctAnswer: true }, idx, idx + 1);
     container.appendChild(div.firstElementChild);
-    // Actualizar botones de eliminar (habilitar si hay más de 1)
-    const allBtns = container.querySelectorAll('.quiz-question .btn-danger');
-    allBtns.forEach(b => b.disabled = false);
+    renumberQuizQuestions();
 }
 
 function removeQuizQuestion(btn) {
     const c = document.getElementById('quizQuestionsContainer');
     if (c.querySelectorAll('.quiz-question').length <= 1) return;
     btn.closest('.quiz-question').remove();
+    renumberQuizQuestions();
 }
 
 async function saveQuiz(quizId, courseId) {
@@ -2403,12 +2434,16 @@ async function editQuiz(qId, cId) {
 
 async function deleteQuiz(qId, cId) {
     if (!confirm('¿Eliminar este examen y sus resultados?')) return;
-    const batch  = db.batch();
-    const rSnap  = await db.collection('quizResults').where('quizId', '==', qId).get();
-    rSnap.docs.forEach(d => batch.delete(d.ref));
-    batch.delete(db.collection('quizzes').doc(qId));
-    await batch.commit();
-    handleRoute();
+    try {
+        const ops = [];
+        const rSnap = await db.collection('quizResults').where('quizId', '==', qId).get();
+        rSnap.docs.forEach(d => ops.push(b => b.delete(d.ref)));
+        const eSnap = await db.collection('quizExtraAttempts').where('quizId', '==', qId).get();
+        eSnap.docs.forEach(d => ops.push(b => b.delete(d.ref)));
+        ops.push(b => b.delete(db.collection('quizzes').doc(qId)));
+        await commitOps(ops);
+        handleRoute();
+    } catch(err) { writeError(err); }
 }
 
 
@@ -2703,6 +2738,12 @@ async function renderAdminResults(container) {
 
         // Contar intentos por quiz para cada usuario
         const attemptCounter = {};
+        const attemptNumById = {};
+        sortedResults.slice().reverse().forEach(d => {
+            const rr = d.data(); const k = rr.userId + '_' + rr.quizId;
+            attemptCounter[k] = (attemptCounter[k] || 0) + 1;
+            attemptNumById[d.id] = attemptCounter[k];
+        });
 
         sortedResults.forEach(d => {
             const r = d.data();
@@ -2714,10 +2755,7 @@ async function renderAdminResults(container) {
             const date = r.createdAt?.toDate?.() ? r.createdAt.toDate().toLocaleDateString('es-CL', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
 
             // Contar intento
-            const key = r.userId + '_' + r.quizId;
-            if (!attemptCounter[key]) attemptCounter[key] = 0;
-            attemptCounter[key]++;
-            const attemptNum = attemptCounter[key];
+            const attemptNum = attemptNumById[d.id];
 
             tableHtml += `<tr data-student="${escHtml(user.name.toLowerCase())}" data-course="${escHtml(courseName)}" data-status="${isApproved ? 'approved' : 'failed'}" data-result-id="${d.id}">
                 <td><strong>${escHtml(user.name)}</strong></td>
@@ -2914,39 +2952,49 @@ async function saveNewStudent() {
 
 async function showEnrollModal(studentId = null) {
     const coursesSnap = await db.collection('courses').get();
-    const opts = coursesSnap.docs.map(d => `<option value="${d.id}">${escHtml(d.data().title)}</option>`).join('');
-    let extra = '';
-    if (studentId) {
-        const d = await db.collection('users').doc(studentId).get();
-        if (d.exists) {
-            const enrolled = d.data().enrolledCourses || [];
-            const courseNames = await Promise.all(enrolled.map(async cid => {
-                const cd = await db.collection('courses').doc(cid).get();
-                return cd.exists ? cd.data().title : cid;
-            }));
-            extra = `<div class="card" style="background:var(--green-50);margin-bottom:14px;">
-                <p style="font-size:13px;color:var(--text-mid);"><strong>Cursos actuales:</strong> ${courseNames.join(', ') || 'Ninguno'}</p>
-            </div>
-            <div class="flex gap-2 mb-2">
-                <button class="btn btn-success btn-sm" onclick="assignCourse('${studentId}')">✅ Asignar</button>
-                <button class="btn btn-warning btn-sm" onclick="unassignCourse('${studentId}')">❌ Desasignar</button>
-            </div>`;
-        }
-    } else {
-        extra = `<div class="form-group">
+    if (!studentId) {
+        const opts = coursesSnap.docs.map(d => `<option value="${d.id}">${escHtml(d.data().title)}</option>`).join('');
+        const extra = `<div class="form-group">
             <label>Correo del alumno</label>
             <input type="email" id="enrollEmail" placeholder="correo@ejemplo.com">
         </div>
         <button class="btn btn-primary" onclick="assignCourseByEmail()">Asignar</button>`;
+        openModal(`
+            <h3>Asignar Curso</h3>
+            ${extra}
+            <div class="form-group">
+                <label>Curso</label>
+                <select id="enrollCourse">${opts}</select>
+            </div>
+            <div class="modal-actions mt-2">
+                <button class="btn btn-secondary" onclick="closeModal()">Cerrar</button>
+            </div>`);
+        return;
     }
+    const uDoc = await db.collection('users').doc(studentId).get();
+    if (!uDoc.exists) return toast('⚠️ Alumno no encontrado.');
+    const enrolled = uDoc.data().enrolledCourses || [];
+    const titles = {};
+    coursesSnap.docs.forEach(d => titles[d.id] = d.data().title);
+    const available = coursesSnap.docs.filter(d => !enrolled.includes(d.id));
+    const enrolledHtml = enrolled.length
+        ? enrolled.map(cid => `<div class="flex justify-between items-center" style="padding:9px 0;border-bottom:1px solid var(--border);gap:10px">
+            <strong style="font-size:13.5px">${escHtml(titles[cid] || ('Curso eliminado (' + cid + ')'))}</strong>
+            <button class="btn btn-sm btn-warning" onclick="unassignCourse('${studentId}','${escHtml(cid)}')">❌ Quitar</button>
+          </div>`).join('')
+        : '<p style="font-size:13px;color:var(--text-light)">Sin cursos asignados.</p>';
     openModal(`
-        <h3>${studentId ? 'Gestionar Cursos del Alumno' : 'Asignar Curso'}</h3>
-        ${!studentId ? extra : ''}
-        <div class="form-group">
-            <label>Curso</label>
-            <select id="enrollCourse">${opts}</select>
+        <h3>Gestionar Cursos del Alumno</h3>
+        <div class="card" style="background:var(--green-50);margin-bottom:14px;">
+            <p style="font-size:12px;font-weight:700;text-transform:uppercase;color:var(--text-mid);margin-bottom:6px">Cursos actuales</p>
+            ${enrolledHtml}
         </div>
-        ${studentId ? extra : ''}
+        ${available.length ? `<div class="form-group">
+            <label>Asignar otro curso</label>
+            <select id="enrollCourse">${available.map(d => `<option value="${d.id}">${escHtml(d.data().title)}</option>`).join('')}</select>
+        </div>
+        <button class="btn btn-success btn-sm" onclick="assignCourse('${studentId}')">✅ Asignar</button>`
+        : '<p style="font-size:13px;color:var(--text-light)">El alumno ya tiene todos los cursos asignados.</p>'}
         <div class="modal-actions mt-2">
             <button class="btn btn-secondary" onclick="closeModal()">Cerrar</button>
         </div>`);
@@ -2969,31 +3017,61 @@ async function assignCourseByEmail() {
 }
 
 async function assignCourse(sid) {
-    const cid = document.getElementById('enrollCourse').value;
-    const d   = await db.collection('users').doc(sid).get();
-    if ((d.data().enrolledCourses || []).includes(cid)) return toast('El alumno ya está inscrito.');
-    await db.collection('users').doc(sid).update({
-        enrolledCourses: firebase.firestore.FieldValue.arrayUnion(cid)
-    });
-    closeModal();
-    handleRoute();
-    toast('✅ Asignado.', 'success');
+    const sel = document.getElementById('enrollCourse');
+    const cid = sel ? sel.value : '';
+    if (!cid) return toast('⚠️ Selecciona un curso.');
+    try {
+        const d = await db.collection('users').doc(sid).get();
+        if ((d.data().enrolledCourses || []).includes(cid)) return toast('El alumno ya está inscrito.');
+        await db.collection('users').doc(sid).update({
+            enrolledCourses: firebase.firestore.FieldValue.arrayUnion(cid)
+        });
+        closeModal();
+        handleRoute();
+        toast('✅ Asignado.', 'success');
+    } catch(err) { writeError(err); }
 }
 
-async function unassignCourse(sid) {
-    const cid = document.getElementById('enrollCourse').value;
-    await db.collection('users').doc(sid).update({
-        enrolledCourses: firebase.firestore.FieldValue.arrayRemove(cid)
-    });
-    closeModal();
-    handleRoute();
-    toast('Desasignado.', 'success');
+async function clearStudentCourseHistory(sid, cid) {
+    const refs = [];
+    const rSnap = await db.collection('quizResults').where('userId', '==', sid).where('courseId', '==', cid).get();
+    rSnap.docs.forEach(d => refs.push(d.ref));
+    const qSnap = await db.collection('quizzes').where('courseId', '==', cid).get();
+    for (const q of qSnap.docs) {
+        const eSnap = await db.collection('quizExtraAttempts').where('userId', '==', sid).where('quizId', '==', q.id).get();
+        eSnap.docs.forEach(d => refs.push(d.ref));
+    }
+    for (let i = 0; i < refs.length; i += 400) {
+        const batch = db.batch();
+        refs.slice(i, i + 400).forEach(r => batch.delete(r));
+        await batch.commit();
+    }
+    return refs.length;
 }
 
-async function removeStudent(sid) {
+async function unassignCourse(sid, cid) {
+    if (!cid) { const sel = document.getElementById('enrollCourse'); cid = sel ? sel.value : ''; }
+    if (!cid) return toast('⚠️ Selecciona un curso.');
+    let title = cid;
+    try { const cd = await db.collection('courses').doc(cid).get(); if (cd.exists) title = cd.data().title; } catch(e) {}
+    if (!confirm('¿Quitar el curso "' + title + '" a este alumno?')) return;
+    const cleanup = confirm('¿Borrar también sus resultados de exámenes e intentos extra de este curso?\n\nAceptar = borrar (queda como nuevo)\nCancelar = conservar el historial');
+    try {
+        await db.collection('users').doc(sid).update({
+            enrolledCourses: firebase.firestore.FieldValue.arrayRemove(cid)
+        });
+        let n = 0;
+        if (cleanup) n = await clearStudentCourseHistory(sid, cid);
+        closeModal();
+        handleRoute();
+        toast(cleanup ? ('Curso quitado. Registros borrados: ' + n + '.') : 'Curso quitado.', 'success');
+    } catch(err) { writeError(err); }
+}
+
+async function removeStudent(sid, btnEl) {
     if (!confirm('¿Eliminar este alumno y TODO su historial de exámenes? Esta acción no se puede deshacer.')) return;
 
-    const btn = event.target;
+    const btn = btnEl || (window.event && window.event.target);
     setLoading(btn, true);
 
     try {
@@ -3187,7 +3265,9 @@ async function renderStudentResults(container) {
             const quizName = quizInfo.title || 'Examen';
             const isApproved = r.percentage >= 60;
             const date = r.createdAt?.toDate?.() ? r.createdAt.toDate().toLocaleDateString('es-CL') : '—';
-            const attemptNum = quizStats[r.quizId]?.attempts?.findIndex(a => a.id === d.id) + 1 || idx + 1;
+            const _att = quizStats[r.quizId]?.attempts || [];
+            const _ix = _att.findIndex(a => a.id === d.id);
+            const attemptNum = _ix >= 0 ? _att.length - _ix : idx + 1;
 
             tableHtml += `<tr>
                 <td><strong>${escHtml(courseName)}</strong></td>
@@ -3345,6 +3425,7 @@ async function renderStudentCourseDetail(container, courseId) {
     if (visibleQuizzes.length > 0) {
         // Obtener intentos extra para este curso
         let extraAttemptsMap = {};
+        let extraReadFailed = false;
         try {
             const extraSnap = await db.collection('quizExtraAttempts')
                 .where('userId', '==', currentUser.uid).get();
@@ -3353,10 +3434,11 @@ async function renderStudentCourseDetail(container, courseId) {
                 if (!extraAttemptsMap[e.quizId]) extraAttemptsMap[e.quizId] = 0;
                 extraAttemptsMap[e.quizId]++;
             });
-        } catch(e) {}
+        } catch(e) { extraReadFailed = true; console.warn('No se pudieron leer los intentos extra:', e && e.code); }
 
         qList.innerHTML = `<div class="card">
             <div class="card-header"><h3>📝 Exámenes</h3></div>
+            ${extraReadFailed ? '<div class="disabled-banner">⚠️ No se pudieron leer tus intentos extra. Avisa al administrador (revisar reglas de Firestore de quizExtraAttempts).</div>' : ''}
             ${await Promise.all(visibleQuizzes.map(async d => {
                 const q = d.data();
                 const best = bestResults[d.id];
@@ -3495,6 +3577,16 @@ async function renderStudentQuiz(container, courseId, quizId) {
         container.innerHTML = unavailableHtml('Este examen no está disponible por el momento.');
         return;
     }
+    try {
+        const [prevR, prevE] = await Promise.all([
+            db.collection('quizResults').where('userId', '==', currentUser.uid).where('quizId', '==', quizId).get(),
+            db.collection('quizExtraAttempts').where('userId', '==', currentUser.uid).where('quizId', '==', quizId).get()
+        ]);
+        if (prevR.size >= 2 + prevE.size) {
+            container.innerHTML = unavailableHtml('Has agotado tus intentos para este examen. Contacta al administrador para solicitar uno adicional.');
+            return;
+        }
+    } catch(e) { console.warn('No se pudieron verificar intentos:', e && e.code); }
     container.innerHTML = `
         <div class="page-header">
             <h2>📝 ${escHtml(quiz.title)}</h2>
@@ -4847,7 +4939,7 @@ async function renderAdminStudents(container) {
                     <td><div class="actions-cell">
                         <button class="btn btn-sm btn-outline" title="Editar datos" onclick="showEditStudentModal('${d.id}')">✏️</button>
                         <button class="btn btn-sm btn-outline" onclick="showEnrollModal('${d.id}')">📋 Cursos</button>
-                        <button class="btn btn-sm btn-danger" onclick="removeStudent('${d.id}')">🗑️</button>
+                        <button class="btn btn-sm btn-danger" onclick="removeStudent('${d.id}', this)">🗑️</button>
                     </div></td></tr>`;
             }).join('')}</tbody></table></div>`;
     filterStudentsTable();
